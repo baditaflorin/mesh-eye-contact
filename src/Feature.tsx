@@ -160,21 +160,28 @@ function Body({ room, config }: { room: YRoom; config: MeshConfig }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [armed, hasFaceDetector, name, room]);
 
+  // The five seconds run out without any state changing, so check on a timer.
+  // The ref keeps the timer from restarting on every presence update.
+  const peersRef = useRef(presenceMap.entries);
+  peersRef.current = presenceMap.entries;
+
   useEffect(() => {
-    if (!armed) return;
-    const myFaceOn = faceSince > 0 && Date.now() - faceSince >= MUTUAL_HOLD_MS;
-    if (!myFaceOn) return;
-    const yMeets = room.doc.getMap<MeetToken>("meets");
-    presenceMap.entries.forEach(([peerId, p]) => {
-      if (peerId === room.peerId) return;
-      if (!p.faceVisible) return;
-      if (p.faceSince === 0) return;
-      if (Date.now() - p.faceSince < MUTUAL_HOLD_MS) return;
-      const pair = [room.peerId, peerId].sort().join("|");
-      if (yMeets.has(pair)) return;
-      yMeets.set(pair, { pair, ts: Date.now(), hash: hashRef.current });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!armed || faceSince === 0) return;
+    const mint = () => {
+      if (Date.now() - faceSince < MUTUAL_HOLD_MS) return;
+      const yMeets = room.doc.getMap<MeetToken>("meets");
+      peersRef.current.forEach(([peerId, p]) => {
+        if (peerId === room.peerId) return;
+        if (!p.faceVisible) return;
+        if (p.faceSince === 0) return;
+        if (Date.now() - p.faceSince < MUTUAL_HOLD_MS) return;
+        const pair = [room.peerId, peerId].sort().join("|");
+        if (yMeets.has(pair)) return;
+        yMeets.set(pair, { pair, ts: Date.now(), hash: hashRef.current });
+      });
+    };
+    const id = window.setInterval(mint, 250);
+    return () => window.clearInterval(id);
   }, [faceSince, armed, room]);
 
   const presence: Array<{ id: string; p: Presence }> = presenceMap.entries
